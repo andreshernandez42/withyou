@@ -3,9 +3,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.dependencies import current_user
-from app.models import User,WelfareCheck,CommunityVerification
+from app.models import User,WelfareCheck,CommunityVerification,TrustedContact
 from app.schemas.api import WelfareRequestIn,WelfareConfirmIn,WelfareCloseIn,CommunityVerificationIn
-from app.services.welfare import request_welfare,confirm_quorum,activate_community_check,register_community_verification
+from app.services.welfare import close_welfare,request_welfare,confirm_quorum,activate_community_check,register_community_verification
 from app.services.policy import active_location_grant,contact_relation
 from app.services.vault import latest_checkpoint,checkpoint_public
 from app.services.common import audit,haversine_km
@@ -25,7 +25,16 @@ def request(payload:WelfareRequestIn,user:User=Depends(current_user),db:Session=
 
 @router.get('/welfare-checks')
 def list_checks(user:User=Depends(current_user),db:Session=Depends(get_db)):
-    rows=db.scalars(select(WelfareCheck).where((WelfareCheck.subject_user_id==user.id)|(WelfareCheck.requester_user_id==user.id)).order_by(WelfareCheck.requested_at.desc())).all();return [out(r) for r in rows]
+    owners = select(TrustedContact.owner_user_id).where(
+        TrustedContact.contact_user_id == user.id, TrustedContact.status == "ACCEPTED",
+        TrustedContact.revoked_at.is_(None), TrustedContact.can_request_welfare.is_(True))
+    rows = db.scalars(select(WelfareCheck).where(
+        (WelfareCheck.subject_user_id==user.id) | (WelfareCheck.requester_user_id==user.id) |
+        (WelfareCheck.subject_user_id.in_(owners) & WelfareCheck.closed_at.is_(None))
+    ).order_by(WelfareCheck.requested_at.desc())).all()
+    return [{**out(r), "subject_name":db.get(User,r.subject_user_id).full_name,
+             "is_subject":r.subject_user_id==user.id, "is_requester":r.requester_user_id==user.id,
+             "closed":r.closed_at is not None} for r in rows]
 
 @router.get('/welfare-checks/{check_id}')
 def get_check(check_id:str,user:User=Depends(current_user),db:Session=Depends(get_db)):
@@ -50,8 +59,8 @@ def check_location(check_id:str,user:User=Depends(current_user),db:Session=Depen
     if r.subject_user_id==user.id:
         grant_level='EXACT'
     else:
-        grant=active_location_grant(db,r.subject_user_id,user.id)
-        if not grant:raise HTTPException(403,'La política aún no autoriza ubicación')
+        grant=active_location_grant(db,r.subject_user_id,user.id,check_id=r.id)
+        if not grant or grant.source_type!="WELFARE_CHECK" or grant.source_id!=r.id:raise HTTPException(403,'La política aún no autoriza ubicación')
         grant_level=grant.level
     cp=latest_checkpoint(db,r.subject_user_id)
     if not cp:raise HTTPException(404,'Sin checkpoints vigentes')
@@ -96,4 +105,6 @@ def close_check(check_id:str,payload:WelfareCloseIn,user:User=Depends(current_us
     if not r:raise HTTPException(404,'Solicitud no encontrada')
     # El cierre es una decisión del sujeto o del solicitante original; un tercero del círculo no puede cerrar por sí solo.
     if user.id not in {r.subject_user_id,r.requester_user_id}:raise HTTPException(403,'Solo el sujeto o el solicitante original puede cerrar esta verificación')
-    r.status=payload.outcome;r.closed_at=utcnow();r.community_active=False;audit(db,user.id,'WELFARE_CLOSE','welfare_check',r.id,metadata={"outcome":payload.outcome});db.commit();return out(r)
+    if r.closed_at: raise HTTPException(409,"Verificación cerrada")
+    close_welfare(db,r,payload.outcome)
+    audit(db,user.id,'WELFARE_CLOSE','welfare_check',r.id,metadata={"outcome":payload.outcome});db.commit();return out(r)

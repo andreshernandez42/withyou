@@ -1,76 +1,29 @@
-# With You — MVP académico
+# With You 1.1.0
 
-Plataforma móvil resiliente para verificación de bienestar, localización mínima y coordinación controlada de ayuda.
+La versión para sustentación incluye el código de la aplicación Flutter y su compilación web, el servidor FastAPI, una base local SQLite que se crea al arrancar y cuatro identidades ficticias. Funciona en un equipo. No envía avisos a autoridades ni a teléfonos reales.
 
-## Estado del paquete
+## Arrancar en Windows
 
-Este paquete contiene el **backend MVP v1.0**, el mini frontend Flutter existente, PostgreSQL/PostGIS, Redis/Celery, Nginx para balanceo local, simulador multiamenaza, adaptadores SGC/SIRDEC/IDEAM, colección Postman y pruebas automatizadas.
+1. Descomprima el ZIP completo en una carpeta corta con permiso de escritura, por ejemplo C:\WithYou. Entre a la carpeta withyou. No ejecute archivos dentro del ZIP.
+2. Instale Python de 64 bits, de 3.11 a 3.13. La versión comprobada es 3.12. Abra INICIAR.cmd. También puede ejecutar python scripts/install.py --open desde esa carpeta.
+3. Espere mientras se crea el entorno virtual y se instalan las dependencias. La primera vez requiere Internet. Mantenga abierta la consola. La interfaz se abre en http://127.0.0.1:8080/ y la documentación HTTP en http://127.0.0.1:8000/docs.
+4. Abra .local/ACCESO_DEMO.txt en su equipo. Use andres@example.com con la contraseña generada para el laboratorio. Para ver el rol de contacto abra mama@example.com en una ventana privada. Una cuenta nueva no tiene permiso de simulación.
+5. Detenga el servidor con Ctrl+C. Para volver a abrirlo use el mismo comando. Conserve juntos la configuración privada y la base de datos. Evite sincronizar o enviar la carpeta .local.
 
-La separación conceptual se mantiene:
+En macOS o Linux ejecute python3 scripts/install.py --open o sh iniciar.sh. Si el sistema separa el módulo venv, instálelo con el gestor de paquetes de su distribución. Para iniciar únicamente la API use la opción --api-only. El asistente se limita a las interfaces de bucle local.
 
-- un caso creado en la app **no es** una denuncia, MBU, Alerta Rosa ni registro SIRDEC;
-- `NO_RESPONSE` significa únicamente **estado no confirmado**;
-- los eventos TEST siempre se marcan como simulación;
-- la ubicación exacta no se libera por pertenecer al Trusted Circle: requiere un **grant contextual temporal** derivado de SOS, respuesta de ayuda, evento preautorizado o quórum;
-- cada checkpoint tiene TTL individual de 24 h; no existe borrado masivo diario;
-- NNA se maneja solo como perfil sintético/restringido en el MVP.
+## Recorrido de tres minutos
 
-## Inicio rápido con Docker
+- En Inicio, permita la ubicación únicamente en el laboratorio o cree el punto sintético descrito en docs/Operacion.md. Pulse Simular sismo. Compruebe la etiqueta de simulacro y el contador. Responda Estoy a salvo.
+- Para verificar la privacidad abra dos perfiles de navegador independientes. Mamá solicita una verificación desde Personas. Amiga confirma en Casos. Andrés puede revocar el permiso en Perfil. Una solicitud sola no concede acceso con la política de la demostración.
+- El contacto dispone de una bandeja dentro de With You. Un aviso leído en la aplicación no acredita entrega por FCM o SMS.
 
-1. Instalar Docker Desktop.
-2. Copiar `.env.demo` a `.env` si desea modificar parámetros del laboratorio.
-3. Ejecutar:
+## Reproducción y estructura
 
-```bash
-docker compose --env-file .env.demo up -d --build
-```
+- backend contiene FastAPI, SQLAlchemy, migraciones y las pruebas. Desde backend, con el entorno activado, ejecute python -m pytest tests -q --cov=app. Los datos de las pruebas se aíslan en una base temporal.
+- mobile incluye el cliente y las plataformas. web contiene la compilación lista para servir. En mobile use Flutter 3.29.3 y Dart 3.7.2, ejecute flutter pub get, flutter analyze y flutter test. Para compilar ejecute flutter build web --release --no-web-resources-cdn --pwa-strategy=none. Actualice la carpeta web de la raíz con el contenido completo de mobile/build/web tras recompilar.
+- Desde la raíz y con el servidor detenido ejecute python scripts/validar_http.py con el entorno activado. El script crea otra base temporal y devuelve las mediciones en JSON. scripts/failover.py necesita el ejecutable Nginx. scripts/fuentes_publicas.py solo consulta fuentes remotas de lectura.
+- La colección postman/WithYou.postman_collection.json se importa en Postman. Ejecute únicamente 01 Laboratorio con la API abierta. Las operaciones de 02 Catálogo manual requieren variables y decisiones explícitas. El archivo openapi.json y los documentos API.md y Diccionario.md describen el contrato real.
+- docs/Operacion.md incluye el arranque alternativo con Docker, configuración, errores y recuperación. docs/Usuario.md explica cada pantalla. SECURITY.md documenta las precauciones para el laboratorio.
 
-4. Crear datos demo:
-
-```bash
-docker compose --env-file .env.demo exec api1 python -m app.seed
-```
-
-5. Abrir `http://localhost:8000/docs`.
-
-Credenciales demo: ver `LOCAL_DEMO_CREDENTIALS.txt`.
-
-## Pruebas sin Docker
-
-Desde `backend/`:
-
-```bash
-pytest -q
-```
-
-La batería incluida cubre autenticación, roles TEST, quórum, grants de ubicación, filtros de magnitud, Safety Check, TTL deslizante, SOS, Personal Safety, casos ciudadanos, verificación comunitaria y NNA sintético.
-
-## Frontend
-
-El mini frontend Flutter se conserva en `mobile/`. La URL por defecto es:
-
-- emulador Android: `http://10.0.2.2:8000/api/v1`
-- dispositivo físico: `http://<IP-LAN-PC>:8000/api/v1`
-
-No se debe exponer el entorno demo directamente a Internet.
-
-## Dependencias externas
-
-El backend queda cerrado a nivel de lógica de MVP. Estas capacidades dependen de servicios/credenciales externas reales:
-
-- Firebase Cloud Messaging: código soportado, requiere proyecto/credenciales.
-- SGC ArcGIS: adapter configurable; validar endpoint/capa en el entorno de ejecución.
-- IDEAM/FEWS: adapter configurable; no se inventa un endpoint estable.
-- SIRDEC operacional/Fiscalía/Policía/Alerta Rosa: no hay integración privilegiada; se usa Open Data/portal oficial y contratos simulados.
-- P2P/DTN: pertenece principalmente al cliente móvil y sigue experimental.
-
-## Cierre y evidencia del backend
-
-- Contrato API: `docs/backend/API_CONTRACT.md`
-- Integración Flutter: `docs/backend/FRONTEND_INTEGRATION.md`
-- Estado de cierre: `docs/backend/BACKEND_STATUS.md`
-- Informe de validación: `docs/backend/VALIDATION_REPORT.md`
-- Migraciones: `docs/backend/MIGRATIONS.md`
-- OpenAPI: `docs/openapi.json`
-- Postman: `postman/WithYou_Backend_MVP_v1.postman_collection.json`
-- Cobertura: `docs/coverage_summary.txt` y `docs/coverage.xml`
+La compilación web se ejecutó con Chromium y la API local. Android requiere SDK, emulador o equipo y permisos. iOS requiere macOS y Xcode. No se adjunta binario móvil firmado. No se dispone de credenciales de entrega externa ni de un piloto con personas.

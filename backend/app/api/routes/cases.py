@@ -30,10 +30,12 @@ def create_case(payload:CaseCreateIn,user:User=Depends(current_user),db:Session=
             WelfareCheck.requester_user_id==user.id
         ).order_by(WelfareCheck.requested_at.desc()).limit(1))
         welfare_id=check.id if check else None
-    if not check or check.subject_user_id!=payload.subject_user_id:
+    if not check or check.subject_user_id!=payload.subject_user_id or check.requester_user_id!=user.id:
         raise HTTPException(409,'Debe existir una solicitud de verificación previa antes de escalar a caso ciudadano')
     if check.status not in {'TRUSTED_QUORUM_MET','COMMUNITY_CHECK_ACTIVE','COMMUNITY_HELP_REPORTED','COMMUNITY_SAFE_CONFIRMED','NO_RESPONSE','LOCATED_HELP_REQUIRED'}:
         raise HTTPException(409,'El flujo de verificación aún no justifica escalar el caso')
+    if db.scalar(select(DisappearanceCase.id).where(DisappearanceCase.welfare_check_id==welfare_id,DisappearanceCase.closed_at.is_(None)).limit(1)):
+        raise HTTPException(409,"Ya existe un caso abierto para esta verificación")
     row=DisappearanceCase(subject_user_id=payload.subject_user_id,opened_by_user_id=user.id,welfare_check_id=welfare_id,status='OPEN',notes=payload.notes)
     db.add(row);db.flush();audit(db,user.id,'CASE_CREATE','case',row.id,metadata={"subject":payload.subject_user_id});db.commit();return out(row)
 
@@ -62,4 +64,6 @@ def update_case(case_id:str,payload:CaseUpdateIn,user:User=Depends(current_user)
 def add_reference(case_id:str,payload:InstitutionalReferenceIn,user:User=Depends(current_user),db:Session=Depends(get_db)):
     r=db.get(DisappearanceCase,case_id)
     if not r or user.id not in {r.subject_user_id,r.opened_by_user_id}:raise HTTPException(404,'Caso no encontrado')
+    if r.closed_at or not can_transition_case(r.status,'INSTITUTIONAL_REFERENCE_ADDED'):
+        raise HTTPException(409,'Caso cerrado')
     ref=InstitutionalReference(case_id=case_id,**payload.model_dump());db.add(ref);r.status='INSTITUTIONAL_REFERENCE_ADDED';db.flush();audit(db,user.id,'INSTITUTIONAL_REFERENCE_ADD','case',r.id,metadata={"source":payload.source});db.commit();return {"id":ref.id,"case_status":r.status}

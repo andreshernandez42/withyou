@@ -3,7 +3,7 @@ BASE DE DATOS
 Motor recomendado: PostgreSQL 16 + PostGIS 3.4.
 
 Opción A - Docker Compose
-1. Copie .env.demo a .env (solo laboratorio).
+1. Genere .env con python scripts/init_env.py (solo laboratorio).
 2. Ejecute: docker compose up -d db
 3. El directorio database/init se ejecuta automáticamente en una BD nueva.
 

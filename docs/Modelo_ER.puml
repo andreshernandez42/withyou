@@ -1,0 +1,130 @@
+@startuml
+hide methods
+hide stereotypes
+skinparam linetype ortho
+left to right direction
+entity emergency_events {
+  id : VARCHAR(36)
+}
+entity official_source_syncs {
+  id : VARCHAR(36)
+}
+entity users {
+  id : VARCHAR(36)
+}
+entity audit_logs {
+  id : VARCHAR(36)
+  actor_user_id : VARCHAR(36)
+}
+entity consent_policies {
+  id : VARCHAR(36)
+  user_id : VARCHAR(36)
+}
+entity devices {
+  id : VARCHAR(36)
+  user_id : VARCHAR(36)
+}
+entity experiment_runs {
+  id : VARCHAR(36)
+  user_id : VARCHAR(36)
+}
+entity location_access_grants {
+  id : VARCHAR(36)
+  subject_user_id : VARCHAR(36)
+  grantee_user_id : VARCHAR(36)
+}
+entity notifications {
+  id : VARCHAR(36)
+  user_id : VARCHAR(36)
+}
+entity personal_safety_sessions {
+  id : VARCHAR(36)
+  user_id : VARCHAR(36)
+}
+entity refresh_sessions {
+  id : VARCHAR(36)
+  user_id : VARCHAR(36)
+}
+entity trusted_contacts {
+  id : VARCHAR(36)
+  owner_user_id : VARCHAR(36)
+  contact_user_id : VARCHAR(36)
+}
+entity checkpoints {
+  id : VARCHAR(36)
+  user_id : VARCHAR(36)
+  device_id : VARCHAR(36)
+  hold_actor_user_id : VARCHAR(36)
+}
+entity sos_sessions {
+  id : VARCHAR(36)
+  user_id : VARCHAR(36)
+  personal_safety_session_id : VARCHAR(36)
+  checkpoint_id : VARCHAR(36)
+}
+entity welfare_checks {
+  id : VARCHAR(36)
+  subject_user_id : VARCHAR(36)
+  requester_user_id : VARCHAR(36)
+  event_id : VARCHAR(36)
+  last_checkpoint_id : VARCHAR(36)
+}
+entity community_verifications {
+  id : VARCHAR(36)
+  welfare_check_id : VARCHAR(36)
+  verifier_user_id : VARCHAR(36)
+}
+entity disappearance_cases {
+  id : VARCHAR(36)
+  subject_user_id : VARCHAR(36)
+  opened_by_user_id : VARCHAR(36)
+  welfare_check_id : VARCHAR(36)
+}
+entity safety_statuses {
+  id : VARCHAR(36)
+  user_id : VARCHAR(36)
+  event_id : VARCHAR(36)
+  welfare_check_id : VARCHAR(36)
+}
+entity welfare_confirmations {
+  id : VARCHAR(36)
+  welfare_check_id : VARCHAR(36)
+  contact_user_id : VARCHAR(36)
+}
+entity institutional_references {
+  id : VARCHAR(36)
+  case_id : VARCHAR(36)
+}
+users ||--o{ audit_logs : actor_user_id
+users ||--o{ consent_policies : user_id
+users ||--o{ devices : user_id
+users ||--o{ experiment_runs : user_id
+users ||--o{ location_access_grants : subject_user_id
+users ||--o{ location_access_grants : grantee_user_id
+users ||--o{ notifications : user_id
+users ||--o{ personal_safety_sessions : user_id
+users ||--o{ refresh_sessions : user_id
+users ||--o{ trusted_contacts : owner_user_id
+users ||--o{ trusted_contacts : contact_user_id
+users ||--o{ checkpoints : user_id
+devices ||--o{ checkpoints : device_id
+users ||--o{ checkpoints : hold_actor_user_id
+users ||--o{ sos_sessions : user_id
+personal_safety_sessions ||--o{ sos_sessions : personal_safety_session_id
+checkpoints ||--o{ sos_sessions : checkpoint_id
+users ||--o{ welfare_checks : subject_user_id
+users ||--o{ welfare_checks : requester_user_id
+emergency_events ||--o{ welfare_checks : event_id
+checkpoints ||--o{ welfare_checks : last_checkpoint_id
+welfare_checks ||--o{ community_verifications : welfare_check_id
+users ||--o{ community_verifications : verifier_user_id
+users ||--o{ disappearance_cases : subject_user_id
+users ||--o{ disappearance_cases : opened_by_user_id
+welfare_checks ||--o{ disappearance_cases : welfare_check_id
+users ||--o{ safety_statuses : user_id
+emergency_events ||--o{ safety_statuses : event_id
+welfare_checks ||--o{ safety_statuses : welfare_check_id
+welfare_checks ||--o{ welfare_confirmations : welfare_check_id
+users ||--o{ welfare_confirmations : contact_user_id
+disappearance_cases ||--o{ institutional_references : case_id
+@enduml

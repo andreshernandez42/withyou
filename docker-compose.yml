@@ -4,7 +4,7 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-withyou}
       POSTGRES_USER: ${POSTGRES_USER:-withyou}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-withyou_demo_2026}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Genere .env con scripts/init_env.py}
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./database/init:/docker-entrypoint-initdb.d:ro
@@ -30,9 +30,9 @@ services:
   migrate:
     build: ./backend
     command: ["alembic", "upgrade", "head"]
-    env_file: ${ENV_FILE:-.env.demo}
+    env_file: ${ENV_FILE:-.env}
     environment:
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-withyou}:${POSTGRES_PASSWORD:-withyou_demo_2026}@db:5432/${POSTGRES_DB:-withyou}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-withyou}:${POSTGRES_PASSWORD:?Genere .env con scripts/init_env.py}@db:5432/${POSTGRES_DB:-withyou}
       AUTO_CREATE_SCHEMA: "false"
     depends_on:
       db: {condition: service_healthy}
@@ -40,9 +40,11 @@ services:
 
   api1:
     build: ./backend
-    env_file: ${ENV_FILE:-.env.demo}
+    env_file: ${ENV_FILE:-.env}
+    volumes:
+      - ./sgc-feed:/app/sgc-feed:ro
     environment:
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-withyou}:${POSTGRES_PASSWORD:-withyou_demo_2026}@db:5432/${POSTGRES_DB:-withyou}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-withyou}:${POSTGRES_PASSWORD:?Genere .env con scripts/init_env.py}@db:5432/${POSTGRES_DB:-withyou}
       REDIS_URL: redis://redis:6379/0
       CELERY_ENABLED: "true"
       AUTO_CREATE_SCHEMA: "false"
@@ -54,9 +56,11 @@ services:
 
   api2:
     build: ./backend
-    env_file: ${ENV_FILE:-.env.demo}
+    env_file: ${ENV_FILE:-.env}
+    volumes:
+      - ./sgc-feed:/app/sgc-feed:ro
     environment:
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-withyou}:${POSTGRES_PASSWORD:-withyou_demo_2026}@db:5432/${POSTGRES_DB:-withyou}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-withyou}:${POSTGRES_PASSWORD:?Genere .env con scripts/init_env.py}@db:5432/${POSTGRES_DB:-withyou}
       REDIS_URL: redis://redis:6379/0
       CELERY_ENABLED: "true"
       AUTO_CREATE_SCHEMA: "false"
@@ -69,9 +73,11 @@ services:
   worker:
     build: ./backend
     command: ["celery", "-A", "app.workers.celery_app.celery_app", "worker", "--loglevel=INFO"]
-    env_file: ${ENV_FILE:-.env.demo}
+    env_file: ${ENV_FILE:-.env}
+    volumes:
+      - ./sgc-feed:/app/sgc-feed:ro
     environment:
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-withyou}:${POSTGRES_PASSWORD:-withyou_demo_2026}@db:5432/${POSTGRES_DB:-withyou}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-withyou}:${POSTGRES_PASSWORD:?Genere .env con scripts/init_env.py}@db:5432/${POSTGRES_DB:-withyou}
       REDIS_URL: redis://redis:6379/0
       CELERY_ENABLED: "true"
       AUTO_CREATE_SCHEMA: "false"
@@ -84,9 +90,9 @@ services:
   beat:
     build: ./backend
     command: ["celery", "-A", "app.workers.celery_app.celery_app", "beat", "--loglevel=INFO", "--schedule=/tmp/celerybeat-schedule"]
-    env_file: ${ENV_FILE:-.env.demo}
+    env_file: ${ENV_FILE:-.env}
     environment:
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-withyou}:${POSTGRES_PASSWORD:-withyou_demo_2026}@db:5432/${POSTGRES_DB:-withyou}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-withyou}:${POSTGRES_PASSWORD:?Genere .env con scripts/init_env.py}@db:5432/${POSTGRES_DB:-withyou}
       REDIS_URL: redis://redis:6379/0
       CELERY_ENABLED: "true"
       AUTO_CREATE_SCHEMA: "false"
@@ -99,7 +105,7 @@ services:
   nginx:
     image: nginx:1.27-alpine
     ports:
-      - "8000:80"
+      - "0.0.0.0:8000:80"
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
     depends_on:

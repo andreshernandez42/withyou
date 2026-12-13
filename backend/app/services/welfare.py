@@ -6,7 +6,7 @@ from app.core.config import settings
 from app.models import WelfareCheck, WelfareConfirmation, TrustedContact, CommunityVerification, SafetyStatus
 from app.services.timeutils import utcnow, as_utc
 from app.services.common import notify, audit
-from app.services.policy import contact_relation, default_policy, grant_after_quorum
+from app.services.policy import contact_relation, default_policy, grant_after_quorum, revoke_location_grants
 from app.services.vault import latest_checkpoint, set_incident_hold
 
 
@@ -48,15 +48,20 @@ def request_welfare(db: Session, requester_id: str, subject_id: str, reason: str
                reason, {"welfare_check_id": row.id})
     audit(db, requester_id, "WELFARE_REQUEST", "welfare_check", row.id,
           metadata={"subject_user_id": subject_id, "quorum": quorum_required})
+    if quorum_required == 1:
+        db.flush()
+        confirm_quorum(db,row,requester_id,"ALSO_CONCERNED")
     return row
 
 
 def confirm_quorum(db: Session, check: WelfareCheck, contact_user_id: str, response: str) -> WelfareCheck:
-    if check.expires_at and as_utc(check.expires_at) < utcnow():
+    if check.closed_at or check.status == "EXPIRED":
+        raise ValueError("Verificación cerrada")
+    if check.expires_at and as_utc(check.expires_at) <= utcnow():
         check.status = "EXPIRED"
         raise ValueError("La solicitud de verificación expiró")
     rel = contact_relation(db, check.subject_user_id, contact_user_id)
-    if not rel:
+    if not rel or not rel.can_request_welfare:
         raise PermissionError("El contacto no pertenece al círculo de confianza")
     existing = db.scalar(select(WelfareConfirmation).where(
         WelfareConfirmation.welfare_check_id == check.id,
@@ -67,6 +72,8 @@ def confirm_quorum(db: Session, check: WelfareCheck, contact_user_id: str, respo
     else:
         db.add(WelfareConfirmation(welfare_check_id=check.id, contact_user_id=contact_user_id, response=response))
     db.flush()
+    if response != "ALSO_CONCERNED":
+        revoke_location_grants(db,check.subject_user_id,contact_user_id,source_type="WELFARE_CHECK",source_id=check.id)
     count = db.scalar(select(func.count(WelfareConfirmation.id)).where(
         WelfareConfirmation.welfare_check_id == check.id,
         WelfareConfirmation.response == "ALSO_CONCERNED",
@@ -82,6 +89,8 @@ def confirm_quorum(db: Session, check: WelfareCheck, contact_user_id: str, respo
               metadata={"granted_users": granted})
     else:
         check.status = "TRUSTED_QUORUM_PENDING"
+        check.community_active = False
+        revoke_location_grants(db,check.subject_user_id,source_type="WELFARE_CHECK",source_id=check.id)
     audit(db, contact_user_id, "WELFARE_QUORUM_RESPONSE", "welfare_check", check.id,
           metadata={"response": response, "count": count})
     return check
@@ -139,9 +148,37 @@ def expire_welfare_checks(db: Session) -> int:
     rows = db.scalars(select(WelfareCheck).where(
         WelfareCheck.expires_at.is_not(None),
         WelfareCheck.expires_at <= utcnow(),
-        WelfareCheck.status.in_(["CHECK_REQUESTED", "TRUSTED_QUORUM_PENDING"]),
+        WelfareCheck.closed_at.is_(None),
     )).all()
     for row in rows:
-        row.status = "EXPIRED"
+        close_welfare(db,row,"EXPIRED")
         audit(db, None, "WELFARE_EXPIRED", "welfare_check", row.id)
     return len(rows)
+
+
+def remove_vote(db, owner_id, target_id):
+    """Recalculate affected open checks when contact consent changes."""
+    db.flush()
+    checks = db.scalars(select(WelfareCheck).where(
+        WelfareCheck.subject_user_id == owner_id, WelfareCheck.closed_at.is_(None)))
+    for row in checks:
+        vote = db.scalar(select(WelfareConfirmation).where(
+            WelfareConfirmation.welfare_check_id == row.id,
+            WelfareConfirmation.contact_user_id == target_id,
+            WelfareConfirmation.response == 'ALSO_CONCERNED'))
+        if vote:
+            vote.response = 'CANNOT_CONFIRM'
+            row.quorum_count = max(row.quorum_count-1,0)
+            if row.quorum_count < row.quorum_required:
+                row.community_active = False
+                row.status = 'TRUSTED_QUORUM_PENDING'
+                revoke_location_grants(db,owner_id,source_type='WELFARE_CHECK',source_id=row.id)
+
+
+def close_welfare(db, row, outcome):
+    row.status, row.closed_at, row.community_active = outcome, utcnow(), False
+    for status in db.scalars(select(SafetyStatus).where(
+            SafetyStatus.welfare_check_id == row.id, SafetyStatus.status == 'CHECK_REQUESTED')):
+        if status.status == 'CHECK_REQUESTED':
+            status.status = 'NO_RESPONSE' if outcome == 'EXPIRED' else 'CLOSED'
+    revoke_location_grants(db,row.subject_user_id,source_type='WELFARE_CHECK',source_id=row.id)

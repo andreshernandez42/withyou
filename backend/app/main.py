@@ -36,7 +36,7 @@ async def lifespan(app:FastAPI):
     tasks = []
     if not settings.celery_enabled:
         tasks.append(asyncio.create_task(maintenance_loop()))
-        if getattr(settings, 'sgc_poll_enabled', True):
+        if settings.sgc_poll_enabled:
             from app.services.sgc_sync import sgc_poll_loop
             tasks.append(asyncio.create_task(sgc_poll_loop()))
     try:
@@ -50,7 +50,7 @@ async def lifespan(app:FastAPI):
 
 app=FastAPI(
     title=settings.app_name,
-    version='1.0.0-mvp',
+    version='1.1.0',
     lifespan=lifespan,
     description='Backend del MVP académico With You: continuidad personal, bienestar, localización mínima y escalamiento controlado.',
     docs_url='/docs' if not settings.is_production else None,
@@ -69,15 +69,15 @@ app.include_router(api_router,prefix=settings.api_prefix)
 
 @app.get('/')
 def root():
-    return {'name':settings.app_name,'version':'1.0.0-mvp','docs':'/docs' if not settings.is_production else None,'health':f'{settings.api_prefix}/health'}
+    return {'name':settings.app_name,'version':'1.1.0','docs':'/docs' if not settings.is_production else None,'health':f'{settings.api_prefix}/health'}
 
 @app.get(f'{settings.api_prefix}/health')
 def health():
-    return {'status':'ok','service':settings.app_name,'env':settings.env,'version':'1.0.0-mvp'}
+    return {'status':'ok','service':settings.app_name,'env':settings.env,'version':'1.1.0'}
 
 @app.get(f'{settings.api_prefix}/health/live')
 def liveness():
-    return {'status':'alive','service':settings.app_name,'version':'1.0.0-mvp'}
+    return {'status':'alive','service':settings.app_name,'version':'1.1.0'}
 
 @app.get(f'{settings.api_prefix}/health/ready')
 def readiness():

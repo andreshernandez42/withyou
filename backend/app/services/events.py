@@ -1,4 +1,6 @@
 from __future__ import annotations
+import json
+import math
 from datetime import timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -9,6 +11,25 @@ from app.services.common import haversine_km, notify, audit
 from app.services.timeutils import utcnow, as_utc
 from app.services.vault import latest_checkpoint, set_incident_hold
 from app.services.policy import default_policy, grant_for_emergency_contacts
+
+
+def event_information(event: EmergencyEvent) -> dict[str, str | None]:
+    """Extrae lugar y agencia informados por la fuente; no inventa ciudades."""
+    try:
+        payload = json.loads(event.raw_payload or "{}")
+        if not isinstance(payload, dict):
+            return {"place": None, "agency": None}
+        props = payload.get("properties", {})
+        if not isinstance(props, dict):
+            props = {}
+        place = props.get("place") or payload.get("place")
+        agency = props.get("agency") or payload.get("agency")
+        return {
+            "place": place.strip()[:180] if isinstance(place, str) and place.strip() else None,
+            "agency": agency.strip()[:40] if isinstance(agency, str) and agency.strip() else None,
+        }
+    except (ValueError, TypeError):
+        return {"place": None, "agency": None}
 
 
 def event_is_current(event: EmergencyEvent) -> bool:
@@ -71,10 +92,24 @@ def trigger_checkins(db: Session, event: EmergencyEvent) -> list[str]:
             expires_at=utcnow() + timedelta(seconds=settings.safety_check_timeout_seconds),
         )
         db.add(status); db.flush()
+        info = event_information(event)
+        if event.type.upper() == "EARTHQUAKE":
+            magnitude = (f"{event.magnitude:.1f}" if event.magnitude is not None
+                         and math.isfinite(event.magnitude) else "sin determinar")
+            place_description = (f"Lugar informado: {info['place']}. " if info["place"] else
+                                 "Ubicación del epicentro: consulta el mapa del evento. ")
+            body = (f"Sismo de magnitud {magnitude}. {place_description}"
+                    f"Distancia aproximada desde tu última ubicación: {distance:.1f} km. "
+                    "¿Estás bien?")
+        else:
+            body = f"Se detectó un evento {event.type.lower()} relevante cerca de tu última ubicación."
+        if event.is_test:
+            body = "SIMULACIÓN — " + body
         notify(
-            db, user.id, "SAFETY_CHECK", "¿Estás bien?",
-            f"Se detectó un evento {event.type.lower()} relevante cerca de tu última ubicación.",
-            metadata={"event_id": event.id, "distance_km": round(distance or 0, 2), "is_test": event.is_test},
+            db, user.id, "SAFETY_CHECK", "¿Estás bien?", body,
+            metadata={"event_id": event.id, "distance_km": round(distance, 2),
+                      "is_test": event.is_test, "place": info["place"],
+                      "agency": info["agency"], "magnitude": event.magnitude},
         )
         if not event.is_test:
             set_incident_hold(db, cp, user.id, f"Evento {event.id}")

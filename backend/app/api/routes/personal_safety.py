@@ -15,14 +15,18 @@ router=APIRouter(tags=['personal-safety'])
 
 @router.post('/personal-safety/start',status_code=201)
 def start(payload:SafetyModeIn,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    db.scalar(select(User).where(User.id==user.id).with_for_update())
+    if db.scalar(select(PersonalSafetySession.id).where(PersonalSafetySession.user_id==user.id,
+              PersonalSafetySession.status=='ACTIVE').limit(1)):
+        raise HTTPException(409,'Ya tienes una sesión de seguridad activa')
     until=utcnow()+timedelta(minutes=payload.boost_minutes)
     row=PersonalSafetySession(user_id=user.id,status='ACTIVE',silent=payload.silent,sampling_boost_until=until,notify_contacts_json=json.dumps(payload.notify_contact_ids))
     db.add(row);db.flush()
     cp=latest_checkpoint(db,user.id)
     if cp:set_incident_hold(db,cp,user.id,f'Personal Safety {row.id}')
-    for cid in payload.notify_contact_ids:
+    for cid in set(payload.notify_contact_ids):
         c=db.get(TrustedContact,cid)
-        if c and c.owner_user_id==user.id and c.status=='ACCEPTED' and c.revoked_at is None and c.contact_user_id:
+        if c and c.owner_user_id==user.id and c.status=='ACCEPTED' and c.revoked_at is None and c.contact_user_id and c.can_receive_sos:
             notify(db,c.contact_user_id,'PERSONAL_SAFETY',f'{user.full_name} activó modo de seguridad','La persona percibe una situación de vulnerabilidad inmediata. No implica agresión confirmada.',{"session_id":row.id,"silent":payload.silent})
     audit(db,user.id,'PERSONAL_SAFETY_START','safety_session',row.id,metadata={"silent":payload.silent,"boost_minutes":payload.boost_minutes});db.commit()
     return {"id":row.id,"status":row.status,"silent":row.silent,"sampling_boost_until":row.sampling_boost_until}

@@ -6,7 +6,8 @@ from app.core.dependencies import current_user
 from app.models import User,SafetyStatus,WelfareCheck,TrustedContact,SOSSession,PersonalSafetySession,EmergencyEvent
 from app.schemas.api import SafetyResponseIn,SOSIn
 from app.services.common import audit,notify
-from app.services.policy import grant_for_emergency_contacts
+from app.services.policy import grant_for_emergency_contacts, revoke_location_grants
+from app.services.welfare import close_welfare
 from app.services.vault import latest_checkpoint,set_incident_hold
 from app.services.timeutils import utcnow,as_utc
 
@@ -53,6 +54,8 @@ def respond(payload:SafetyResponseIn,user:User=Depends(current_user),db:Session=
     is_test = bool(event and event.is_test)
     if target and target.status == payload.status:
         return {"id": target.id, "status": target.status}
+    if payload.welfare_check_id and check.closed_at:
+        raise HTTPException(409, "Verificación cerrada")
     if target:
         target.status=payload.status;target.message=payload.message;target.responded_at=utcnow()
         row=target
@@ -72,7 +75,7 @@ def respond(payload:SafetyResponseIn,user:User=Depends(current_user),db:Session=
     if payload.welfare_check_id:
         check=db.get(WelfareCheck,payload.welfare_check_id)
         if check and check.subject_user_id==user.id:
-            check.status='LOCATED_SAFE' if payload.status=='SAFE' else 'LOCATED_HELP_REQUIRED';check.closed_at=utcnow()
+            close_welfare(db,check,'LOCATED_SAFE' if payload.status=='SAFE' else 'LOCATED_HELP_REQUIRED')
     audit(db,user.id,'SAFETY_RESPONSE','safety_status',row.id,metadata={"status":payload.status,"is_test":is_test});db.commit()
     return {"id":row.id,"status":row.status}
 
@@ -91,6 +94,13 @@ def start_sos(payload:SOSIn,user:User=Depends(current_user),db:Session=Depends(g
             audit(db, user.id, "TEST_SOS", "safety_status", status.id)
             db.commit()
             return {"id": status.id, "status": "RECORDED", "location_grants": 0, "is_test": True}
+    db.scalar(select(User).where(User.id==user.id).with_for_update())
+    if payload.personal_safety_session_id:
+        session = db.get(PersonalSafetySession,payload.personal_safety_session_id)
+        if not session or session.user_id != user.id or session.status != 'ACTIVE':
+            raise HTTPException(404,'Sesión de seguridad no disponible')
+    if active_sos(user,db)['active']:
+        raise HTTPException(409,'Ya tienes un SOS activo')
     cp=latest_checkpoint(db,user.id)
     row=SOSSession(user_id=user.id,personal_safety_session_id=payload.personal_safety_session_id,message=payload.message,checkpoint_id=cp.id if cp else None)
     db.add(row);db.flush()
@@ -105,4 +115,21 @@ def start_sos(payload:SOSIn,user:User=Depends(current_user),db:Session=Depends(g
 def resolve_sos(sos_id:str,user:User=Depends(current_user),db:Session=Depends(get_db)):
     row=db.get(SOSSession,sos_id)
     if not row or row.user_id!=user.id:raise HTTPException(404,'SOS no encontrado')
+    revoke_location_grants(db,user.id,source_type='SOS',source_id=row.id)
     row.status='RESOLVED';row.resolved_at=utcnow();audit(db,user.id,'SOS_RESOLVE','sos',row.id);db.commit();return {"id":row.id,"status":row.status}
+
+
+@router.get('/sos/active')
+def active_sos(user:User=Depends(current_user),db:Session=Depends(get_db)):
+    row = db.scalar(select(SOSSession).where(SOSSession.user_id==user.id,
+          SOSSession.status=='ACTIVE').limit(1))
+    return {"active":True,"id":row.id,"status":row.status} if row else {"active":False}
+
+
+@router.get('/safety/history')
+def history(user:User=Depends(current_user),db:Session=Depends(get_db)):
+    records = db.scalars(select(SafetyStatus).where(SafetyStatus.user_id==user.id)
+                         .order_by(SafetyStatus.created_at.desc()).limit(50))
+    return [{"id":x.id,"status":x.status,"created_at":as_utc(x.created_at),
+             "responded_at":as_utc(x.responded_at) if x.responded_at else None,
+             "is_test":bool(x.event_id and db.get(EmergencyEvent,x.event_id).is_test)} for x in records]

@@ -1,6 +1,9 @@
 from __future__ import annotations
 from datetime import datetime
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, StringConstraints
+from typing import Annotated
+
+DisplayName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=160)]
 
 EVENT_TYPES = "^(EARTHQUAKE|LANDSLIDE|FLOOD|FIRE|VOLCANIC_EVENT|OTHER)$"
 SAFETY_STATES = "^(SAFE|HELP_REQUIRED|UNABLE_TO_EXIT)$"
@@ -8,7 +11,7 @@ COMMUNITY_RESULTS = "^(LOCATED_SAFE|LOCATED_HELP_REQUIRED|NOT_FOUND|CANNOT_VERIF
 
 
 class RegisterIn(BaseModel):
-    full_name: str = Field(min_length=2, max_length=160)
+    full_name: DisplayName
     email: EmailStr
     password: str = Field(min_length=10, max_length=200)
     is_minor: bool = False
@@ -37,7 +40,7 @@ class ProfileUpdateIn(BaseModel):
 
 
 class ContactCreate(BaseModel):
-    contact_name: str = Field(min_length=2, max_length=160)
+    contact_name: DisplayName
     contact_email: EmailStr
     can_receive_sos: bool = True
     can_view_checkpoint: bool = False
@@ -65,7 +68,7 @@ class PolicyIn(BaseModel):
     allow_exact_location: bool = True
     allow_recent_route: bool = False
     allow_community_check: bool = False
-    release_on_official_event_no_response: bool = True
+    release_on_official_event_no_response: bool = False
     release_after_quorum: bool = True
     access_ttl_minutes: int = Field(default=60, ge=5, le=1440)
     active: bool = True

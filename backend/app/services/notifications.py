@@ -33,11 +33,10 @@ def dispatch_pending_notifications(db: Session, limit: int = 100) -> dict:
             continue  # La app puede recibirla por polling IN_APP.
         try:
             from firebase_admin import messaging
-            data = json.loads(row.metadata_json) if row.metadata_json else {}
             for device in devices:
                 msg = messaging.Message(
-                    notification=messaging.Notification(title=row.title, body=row.body),
-                    data={k: str(v) for k, v in data.items()},
+                    notification=messaging.Notification(title="With You", body="Hay un aviso disponible en tu cuenta."),
+                    data={"notification_id":row.id},
                     token=device.push_token,
                 )
                 messaging.send(msg)
@@ -47,7 +46,7 @@ def dispatch_pending_notifications(db: Session, limit: int = 100) -> dict:
             sent += 1
         except Exception as exc:
             row.delivery_attempts += 1
-            row.last_error = str(exc)[:1000]
+            row.last_error = type(exc).__name__
             if row.delivery_attempts >= 3:
                 row.status = "FAILED"
             failed += 1

@@ -20,10 +20,10 @@ def test_arcgis_recent_time_filter_without_objectid_pagination(monkeypatch):
         if request.url.path.endswith('/0'):
             return httpx.Response(200, json={
                 'geometryType': 'esriGeometryPoint',
-                'fields': [{'name': 'ESP_FECHA_LONG', 'type': 'esriFieldTypeDouble'}],
+                'fields': [{'name': 'ESP_FECHA', 'type': 'esriFieldTypeDate'}, {'name': 'ESP_MAGNITUD', 'type': 'esriFieldTypeDouble'}],
             })
         if request.url.params.get('returnIdsOnly') == 'true':
-            assert 'ESP_FECHA_LONG >=' in request.url.params['where']
+            assert 'ESP_FECHA >=' in request.url.params['where']
             assert 'resultRecordCount' not in request.url.params
             assert 'orderByFields' not in request.url.params
             return httpx.Response(200, json={'objectIds': [11]})
@@ -64,7 +64,7 @@ def test_sgc_ingest_recent_event_and_deduplicate(client, db, monkeypatch):
     register(client, 'Tester', 'tester-sgc@example.com')
     from app.models import User
     tester = db.scalar(select(User).where(User.email == 'tester-sgc@example.com'))
-    tester.role = 'TESTER'
+    tester.role = 'ADMIN'
     db.commit()
     token = login(client, 'tester-sgc@example.com')['access_token']
     client.post('/api/v1/checkpoints', headers=auth(token),
@@ -93,7 +93,7 @@ def test_sgc_rejects_missing_old_and_future_dates(client, db, monkeypatch):
     register(client, 'Tester', 'tester-sgc@example.com')
     from app.models import User
     tester = db.scalar(select(User).where(User.email == 'tester-sgc@example.com'))
-    tester.role = 'TESTER'; db.commit()
+    tester.role = 'ADMIN'; db.commit()
     token = login(client, 'tester-sgc@example.com')['access_token']
 
     async def events(self, limit=100):
@@ -139,4 +139,5 @@ def test_sgc_status_endpoint_requires_authentication(client):
     response = client.get('/api/v1/official/sgc/status', headers=auth(token))
     assert response.status_code == 200
     assert response.json()['source'] == 'SGC'
-    assert response.json()['recent_feed_verified'] is False
+    assert response.json()['state'] == 'PAUSED'
+    assert response.json()['last_success_at'] is None

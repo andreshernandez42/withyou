@@ -6,9 +6,9 @@ from app.core.database import get_db
 from app.core.config import settings
 from app.core.security import hash_password, verify_password, create_access_token, new_refresh_token, hash_token
 from app.core.dependencies import current_user
-from app.models import User, ConsentPolicy, RefreshSession
+from app.models import User, ConsentPolicy, RefreshSession, TrustedContact
 from app.schemas.api import RegisterIn, LoginIn, RefreshIn
-from app.services.common import audit
+from app.services.common import audit, notify
 from app.services.timeutils import utcnow, as_utc
 
 router = APIRouter(tags=["auth"])
@@ -41,6 +41,13 @@ def register(payload: RegisterIn, db: Session = Depends(get_db)):
     db.add(ConsentPolicy(user_id=user.id, quorum_required=2, allow_exact_location=True,
                          allow_coarse_location=True, release_after_quorum=True,
                          release_on_official_event_no_response=False))
+    invites = db.scalars(select(TrustedContact).where(
+        TrustedContact.contact_email == email, TrustedContact.status == "PENDING",
+        TrustedContact.contact_user_id.is_(None), TrustedContact.revoked_at.is_(None)))
+    for invite in invites:
+        invite.contact_user_id = user.id
+        notify(db, user.id, "CONTACT_INVITE", "Invitación al círculo de confianza",
+               "Revisa los permisos antes de aceptar.", {"contact_id": invite.id})
     audit(db, user.id, "USER_REGISTER", "user", user.id)
     db.commit(); db.refresh(user)
     return _user_out(user)

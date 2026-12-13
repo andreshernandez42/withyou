@@ -6,6 +6,7 @@ from app.core.dependencies import current_user
 from app.models import User,ConsentPolicy
 from app.schemas.api import PolicyIn
 from app.services.common import audit
+from app.services.policy import revoke_location_grants
 
 router=APIRouter(tags=["policies"])
 
@@ -24,6 +25,7 @@ def list_policies(user:User=Depends(current_user),db:Session=Depends(get_db)):
 @router.post('/policies',status_code=201)
 def create(payload:PolicyIn,user:User=Depends(current_user),db:Session=Depends(get_db)):
     row=ConsentPolicy(user_id=user.id,**payload.model_dump())
+    if row.active: revoke_location_grants(db,user.id)
     db.add(row);db.flush();audit(db,user.id,'POLICY_CREATE','policy',row.id);db.commit();return out(row)
 
 @router.put('/policies/{policy_id}')
@@ -31,10 +33,11 @@ def replace(policy_id:str,payload:PolicyIn,user:User=Depends(current_user),db:Se
     row=db.get(ConsentPolicy,policy_id)
     if not row or row.user_id!=user.id: raise HTTPException(404,'Política no encontrada')
     for k,v in payload.model_dump().items(): setattr(row,k,v)
+    revoke_location_grants(db,user.id)
     audit(db,user.id,'POLICY_UPDATE','policy',row.id);db.commit();return out(row)
 
 @router.delete('/policies/{policy_id}')
 def disable(policy_id:str,user:User=Depends(current_user),db:Session=Depends(get_db)):
     row=db.get(ConsentPolicy,policy_id)
     if not row or row.user_id!=user.id: raise HTTPException(404,'Política no encontrada')
-    row.active=False;audit(db,user.id,'POLICY_DISABLE','policy',row.id);db.commit();return {"id":row.id,"active":False}
+    row.active=False;revoke_location_grants(db,user.id);audit(db,user.id,'POLICY_DISABLE','policy',row.id);db.commit();return {"id":row.id,"active":False}

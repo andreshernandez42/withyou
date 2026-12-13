@@ -1,16 +1,20 @@
 from __future__ import annotations
 from typing import Callable
-from fastapi import Depends, Header, HTTPException
+from fastapi import Depends, HTTPException
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.security import decode_access_token
 from app.models import User
 
 
-def current_user(authorization: str | None = Header(default=None), db: Session = Depends(get_db)) -> User:
-    if not authorization or not authorization.lower().startswith("bearer "):
+bearer = HTTPBearer(auto_error=False)
+
+
+def current_user(authorization: HTTPAuthorizationCredentials | None = Depends(bearer), db: Session = Depends(get_db)) -> User:
+    if not authorization or authorization.scheme.lower() != "bearer":
         raise HTTPException(status_code=401, detail="Token requerido")
-    payload = decode_access_token(authorization.split(" ", 1)[1].strip())
+    payload = decode_access_token(authorization.credentials.strip())
     if not payload:
         raise HTTPException(status_code=401, detail="Token inválido o expirado")
     user = db.get(User, payload.get("sub"))

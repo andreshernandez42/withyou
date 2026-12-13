@@ -1,10 +1,10 @@
 from __future__ import annotations
 from datetime import timedelta
-from sqlalchemy import select, delete, or_, and_
+from sqlalchemy import update, select, delete, or_, and_
 from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.security import encrypt_json, decrypt_json
-from app.models import Checkpoint, Device
+from app.models import Checkpoint, Device, SOSSession, WelfareCheck
 from app.services.timeutils import utcnow, as_utc
 from app.services.common import audit
 
@@ -98,12 +98,14 @@ def release_incident_hold(db: Session, row: Checkpoint, actor_user_id: str | Non
 
 def cleanup_expired(db: Session) -> int:
     now = utcnow()
-    stmt = delete(Checkpoint).where(
+    expired = select(Checkpoint.id).where(
         Checkpoint.expires_at <= now,
         or_(Checkpoint.incident_hold.is_(False),
             Checkpoint.hold_expires_at.is_(None),
             Checkpoint.hold_expires_at <= now),
     )
-    result = db.execute(stmt)
+    db.execute(update(WelfareCheck).where(WelfareCheck.last_checkpoint_id.in_(expired)).values(last_checkpoint_id=None))
+    db.execute(update(SOSSession).where(SOSSession.checkpoint_id.in_(expired)).values(checkpoint_id=None))
+    result = db.execute(delete(Checkpoint).where(Checkpoint.id.in_(expired)))
     db.commit()
     return result.rowcount or 0

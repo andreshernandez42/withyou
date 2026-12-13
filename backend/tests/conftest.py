@@ -1,15 +1,17 @@
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import os
+import os, tempfile, secrets
 
-TEST_DB=Path(__file__).parent/'test_v2.db'
-if TEST_DB.exists():TEST_DB.unlink()
+_sandbox = tempfile.TemporaryDirectory(prefix="withyou-test-")
+TEST_DB = Path(_sandbox.name) / "test.db"
 os.environ['DATABASE_URL']=f'sqlite:///{TEST_DB}'
-os.environ['TOKEN_SECRET']='test-secret-123456789012345678901234567890'
+os.environ['TOKEN_SECRET']=secrets.token_urlsafe(48)
 os.environ['ALLOW_TEST_ENDPOINTS']='true'
 os.environ['CELERY_ENABLED']='false'
 os.environ['SGC_POLL_ENABLED']='false'
+os.environ['USGS_POLL_ENABLED']='false'
+os.environ['FCM_ENABLED']='false'
 os.environ['SGC_SOURCE']='arcgis'
 os.environ['TRUSTED_HOSTS']='localhost,127.0.0.1,testserver'
 os.environ['ALLOWED_ORIGINS']='http://localhost'

@@ -1,3 +1,4 @@
+from app.services.timeutils import as_utc
 from fastapi import APIRouter,Depends,HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -13,6 +14,14 @@ router=APIRouter(tags=["vault"])
 
 @router.post('/checkpoints',status_code=201)
 def post_checkpoint(payload:CheckpointIn,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    if payload.created_at:
+        prior=db.scalar(select(Checkpoint).where(Checkpoint.user_id==user.id,
+            Checkpoint.created_at==as_utc(payload.created_at),valid_checkpoint_filter()).limit(1))
+        if prior is not None:
+            public=checkpoint_public(prior,'EXACT')
+            if public['location']!={'lat':payload.latitude,'lon':payload.longitude}:
+                raise HTTPException(409,'Ya se guardó otra posición con esa fecha')
+            return public
     try: row=create_checkpoint(db,user.id,payload)
     except PermissionError as e: raise HTTPException(403,str(e))
     except ValueError as e: raise HTTPException(400,str(e))

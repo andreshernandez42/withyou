@@ -1,11 +1,11 @@
 {
-    "name": "with_you",
-    "short_name": "with_you",
+    "name": "With You",
+    "short_name": "With You",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
     "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "description": "Verificación de bienestar y contactos de confianza.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

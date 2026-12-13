@@ -45,7 +45,8 @@ def list_contacts(user:User=Depends(current_user),db:Session=Depends(get_db)):
 @router.get("/trusted-contacts/invitations")
 def invitations(user:User=Depends(current_user),db:Session=Depends(get_db)):
     rows=db.scalars(select(TrustedContact).where(TrustedContact.contact_user_id==user.id,TrustedContact.status=="PENDING")).all()
-    return [{"id":r.id,"owner_user_id":r.owner_user_id,"contact_name":r.contact_name,"contact_email":r.contact_email} for r in rows]
+    return [{**out(r), "owner_user_id":r.owner_user_id,
+             "owner_name":db.get(User,r.owner_user_id).full_name} for r in rows]
 
 
 @router.post("/trusted-contacts/{contact_id}/accept")
@@ -61,6 +62,11 @@ def update(contact_id:str,payload:ContactUpdate,user:User=Depends(current_user),
     row=db.get(TrustedContact,contact_id)
     if not row or row.owner_user_id!=user.id or row.status=="REVOKED": raise HTTPException(404,"Contacto no encontrado")
     for k,v in payload.model_dump(exclude_none=True).items(): setattr(row,k,v)
+    if row.contact_user_id and not (row.can_view_checkpoint and row.can_receive_sos):
+        revoke_location_grants(db,user.id,row.contact_user_id)
+    if not row.can_request_welfare and row.contact_user_id:
+        from app.services.welfare import remove_vote
+        remove_vote(db, user.id, row.contact_user_id)
     audit(db,user.id,"TRUSTED_CONTACT_UPDATE","trusted_contact",row.id,metadata=payload.model_dump(exclude_none=True)); db.commit(); return out(row)
 
 
@@ -69,6 +75,9 @@ def revoke(contact_id:str,user:User=Depends(current_user),db:Session=Depends(get
     row=db.get(TrustedContact,contact_id)
     if not row or row.owner_user_id!=user.id: raise HTTPException(404,"Contacto no encontrado")
     row.status="REVOKED"; row.revoked_at=utcnow()
-    if row.contact_user_id: revoke_location_grants(db,user.id,row.contact_user_id)
+    if row.contact_user_id:
+        from app.services.welfare import remove_vote
+        revoke_location_grants(db,user.id,row.contact_user_id)
+        remove_vote(db, user.id, row.contact_user_id)
     audit(db,user.id,"TRUSTED_CONTACT_REVOKE","trusted_contact",row.id); db.commit()
     return {"id":row.id,"status":"REVOKED"}
